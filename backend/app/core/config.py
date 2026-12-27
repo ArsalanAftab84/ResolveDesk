@@ -32,12 +32,12 @@ class Settings(BaseSettings):
     sla_l1_email_minutes: int = 15
     sla_l2_whatsapp_minutes: int = 30
 
-    # SMTP Email
+    # Email SMTP Settings
     smtp_host: str = "localhost"
     smtp_port: int = 1025
     smtp_username: str = ""
     smtp_password: str = ""
-    smtp_from_email: str = "support@rdesk.local"
+    smtp_from_email: str = "support@rdesk.com"
     smtp_use_tls: bool = False
 
     # Meta WhatsApp Cloud API (Plugged in later)
