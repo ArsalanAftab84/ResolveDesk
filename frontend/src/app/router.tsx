@@ -7,6 +7,11 @@ import { HealthPage } from "../features/system/HealthPage";
 import { PortalPage } from "../features/portal/PortalPage";
 import { TicketQueuePage } from "../features/tickets/TicketQueuePage";
 import { TicketDetailPage } from "../features/tickets/TicketDetailPage";
+import { DashboardPage } from "../features/dashboard/DashboardPage";
+import { EntitiesPage } from "../features/Entities/EntitiesPage";
+import { ChatPage } from "../features/chat/ChatPage";
+import { MyTicketsPage } from "../features/portal/MyticketsPage";
+
 
 function ComingNext({ title }: { title: string }) {
   return (
@@ -45,7 +50,7 @@ export function AppRouter() {
             path="/dashboard"
             element={
               <ProtectedRoute allowedRoles={["super_admin", "it_lead"]}>
-                <ComingNext title="IT Lead Global Command Center" />
+                <DashboardPage />
               </ProtectedRoute>
             }
           />
@@ -73,15 +78,24 @@ export function AppRouter() {
             element={<ComingNext title="Live Ticket Chat" />}
           />
           <Route
-            path="/organizations"
+            path="/entities"
             element={
               <ProtectedRoute
                 allowedRoles={["super_admin", "it_lead", "it_support"]}
               >
-                <ComingNext title="Organizations & Departments" />
+                <EntitiesPage />
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/my-tickets"
+            element={
+                <ProtectedRoute allowedRoles={["employee"]}>
+                    <MyTicketsPage />
+                </ProtectedRoute>
+            }
+          />
+
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />
