@@ -32,7 +32,7 @@ app.include_router(auth_router)
 app.include_router(organizations_router)
 app.include_router(tickets_router)
 
-
+@app.get("/api/health", tags=["System"])
 @app.get("/api/v1/health", tags=["System"])
 async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str]:
     await db.execute(text("SELECT 1"))
