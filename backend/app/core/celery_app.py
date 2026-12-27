@@ -9,7 +9,7 @@ celery_app = Celery(
     broker=settings.redis_url,
     backend=settings.redis_url,
     include=[
-        "app.modules.sla_escalations.task",
+        "app.modules.sla_escalations.tasks",
     ],
 )
 

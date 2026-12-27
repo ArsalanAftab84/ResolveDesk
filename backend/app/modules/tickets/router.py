@@ -22,6 +22,10 @@ from app.modules.tickets.schemas import (
     TicketReassignRequest,
     TicketStatusUpdate,
 )
+from app.modules.escalations.tasks import (
+    cancel_ticket_escalations,
+    schedule_ticket_escalations,
+)
 
 router = APIRouter(prefix="/api/v1/tickets", tags=["Tickets"])
 
@@ -121,6 +125,15 @@ async def create_ticket(
             "assigned_to_id": str(assigned_to_id) if assigned_to_id else None,
         },
     )
+
+    l1_id, l2_id = schedule_ticket_escalations(
+    ticket.id,
+    l1_minutes=company.sla_l1_minutes,
+    l2_minutes=company.sla_l2_minutes,
+    )
+    ticket.l1_celery_task_id = l1_id
+    ticket.l2_celery_task_id = l2_id
+    
     await db.commit()
     await db.refresh(ticket)
     return ticket
@@ -226,6 +239,11 @@ async def accept_ticket(
         event_type="ticket_accepted",
         metadata={"accepted_by": current_user.full_name},
     )
+
+    cancel_ticket_escalations(ticket.l1_celery_task_id, ticket.l2_celery_task_id)
+    ticket.l1_celery_task_id = None
+    ticket.l2_celery_task_id = None
+
     await db.commit()
     await db.refresh(ticket)
     return ticket
@@ -266,6 +284,15 @@ async def reassign_ticket(
     ticket.sla_l1_due_at = now + timedelta(minutes=l1_mins)
     ticket.sla_l2_due_at = now + timedelta(minutes=l2_mins)
 
+    cancel_ticket_escalations(ticket.l1_celery_task_id, ticket.l2_celery_task_id)
+    l1_id, l2_id = schedule_ticket_escalations(
+        ticket.id,
+        l1_minutes=l1_mins,
+        l2_minutes=l2_mins,
+    )
+    ticket.l1_celery_task_id = l1_id
+    ticket.l2_celery_task_id = l2_id
+
     await log_ticket_event(
         db=db,
         ticket_id=ticket.id,
@@ -300,6 +327,17 @@ async def update_ticket_status(
 
     old_status = ticket.status.value
     ticket.status = payload.status
+
+    if payload.status in {
+        TicketStatus.IN_PROGRESS,
+        TicketStatus.WAITING_ON_USER,
+        TicketStatus.RESOLVED,
+        TicketStatus.CLOSED,
+    }:
+        cancel_ticket_escalations(ticket.l1_celery_task_id, ticket.l2_celery_task_id)
+        ticket.l1_celery_task_id = None
+        ticket.l2_celery_task_id = None
+    
     if payload.status == TicketStatus.RESOLVED:
         ticket.resolved_at = datetime.now(UTC)
 

@@ -10,6 +10,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.organizations.router import router as organizations_router
 from app.modules.tickets.router import router as tickets_router
 
+
 settings = get_settings()
 
 app = FastAPI(
