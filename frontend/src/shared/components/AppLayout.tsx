@@ -36,7 +36,7 @@ const NAV_ITEMS: NavItem[] = [
     to: "/portal",
     label: "Submit Request / Issue",
     icon: PlusCircle,
-    roles: ["super_admin", "it_lead", "it_support", "employee"],
+    roles: ["super_admin", "employee"],
   },
   {
     to: "/chat",

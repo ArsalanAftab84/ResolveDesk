@@ -2,15 +2,18 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "../shared/components/AppLayout";
 import { getHomeRouteForRole, useAuth } from "../features/auth/AuthContext";
 import { LoginPage } from "../features/auth/LoginPage";
-import { HealthPage } from "../features/system/HealthPage";
 import { ProtectedRoute } from "../features/auth/ProtectedRoute";
+import { HealthPage } from "../features/system/HealthPage";
+import { PortalPage } from "../features/portal/PortalPage";
+import { TicketQueuePage } from "../features/tickets/TicketQueuePage";
+import { TicketDetailPage } from "../features/tickets/TicketDetailPage";
 
 function ComingNext({ title }: { title: string }) {
   return (
     <div className="p-8">
       <h1 className="text-2xl font-bold text-[#012840]">{title}</h1>
       <p className="mt-2 text-sm text-[#012840]/65">
-        Ready for Part 2 feature module drop-in.
+        Ready for Part 2B feature module drop-in.
       </p>
     </div>
   );
@@ -52,21 +55,22 @@ export function AppRouter() {
               <ProtectedRoute
                 allowedRoles={["super_admin", "it_lead", "it_support"]}
               >
-                <ComingNext title="Ticket Queue" />
+                <TicketQueuePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
+          <Route
+            path="/portal"
+            element={
+              <ProtectedRoute allowedRoles={["employee"]}>
+                <PortalPage />
               </ProtectedRoute>
             }
           />
           <Route
-            path="/tickets/:ticketId"
-            element={<ComingNext title="Ticket Detail View" />}
-          />
-          <Route
-            path="/portal"
-            element={<ComingNext title="Employee Complaint & Request Portal" />}
-          />
-          <Route
             path="/chat"
-            element={<ComingNext title="Live Assigned-Agent Chat" />}
+            element={<ComingNext title="Live Ticket Chat" />}
           />
           <Route
             path="/organizations"
