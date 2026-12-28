@@ -13,6 +13,7 @@ from app.modules.auth.models import User, UserRole
 from app.modules.escalations.notifier import send_email, send_whatsapp_message
 from app.modules.organizations.models import Company
 from app.modules.tickets.models import Ticket, TicketStatus
+from app.modules.notifications.service import notify_users_sync
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -113,6 +114,19 @@ def escalate_ticket_l1_email(ticket_id_str: str) -> str:
                 metadata_json={"recipients": recipients, "email_sent": sent},
             )
         )
+        
+        alert_user_ids = [lead.id for lead in leads]
+        if ticket.assigned_to_id:
+           alert_user_ids.append(ticket.assigned_to_id)
+        notify_users_sync(
+            db=db,
+            user_ids=alert_user_ids,
+            ticket_id=ticket.id,
+            notif_type="sla_l1",
+            title=f"L1 SLA Breached: {ticket.ticket_number}",
+            message=f"{company_name} — Unaccepted after {company.sla_l1_minutes if company else 15}m. Email alert sent.",
+        )
+
         db.commit()
         return "escalated_l1"
 
@@ -182,5 +196,15 @@ def escalate_ticket_l2_whatsapp(ticket_id_str: str) -> str:
                 metadata_json={"whatsapp_numbers": notified_numbers},
             )
         )
+
+        notify_users_sync(
+            db=db,
+            user_ids=[lead.id for lead in leads],
+            ticket_id=ticket.id,
+            notif_type="sla_l2",
+            title=f"URGENT L2 Escalation: {ticket.ticket_number}",
+            message=f"{company_name} — Unhandled after 30m SLA. Transferred to IT Lead for immediate reassignment.",
+        )
+
         db.commit()
         return "escalated_l2"

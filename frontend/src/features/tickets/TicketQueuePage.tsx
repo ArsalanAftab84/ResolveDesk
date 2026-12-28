@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Clock, RefreshCw, ShieldAlert } from "lucide-react";
+import { RefreshCw, ShieldAlert } from "lucide-react";
 import type { Company, Ticket, TicketStatus } from "../../shared/types";
 import { useAuth } from "../auth/AuthContext";
+import { SlaTimer } from "../../features/tickets/SlaTimer";
 import { PRIORITY_META, STATUS_META, ticketsApi } from "./ticketsApi";
 
 type QueueTab = "all" | "pending" | "escalated" | "in_progress" | "resolved";
@@ -51,11 +52,11 @@ export function TicketQueuePage() {
       all: tickets.length,
       pending: tickets.filter((t) => t.status === "pending_acceptance").length,
       escalated: tickets.filter(
-        (t) => t.status === "escalated_l1" || t.status === "escalated_l2"
+        (t) => t.status === "escalated_l1" || t.status === "escalated_l2",
       ).length,
       in_progress: tickets.filter((t) => t.status === "in_progress").length,
       resolved: tickets.filter(
-        (t) => t.status === "resolved" || t.status === "closed"
+        (t) => t.status === "resolved" || t.status === "closed",
       ).length,
     };
   }, [tickets]);
@@ -213,7 +214,9 @@ export function TicketQueuePage() {
               onClick={loadData}
               className="flex items-center gap-1.5 rounded-lg border border-[#012840]/15 bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#012840] hover:border-[#F15A3B]"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+              />
               Refresh
             </button>
           </div>
@@ -298,7 +301,8 @@ export function TicketQueuePage() {
                         Company
                       </span>
                       <span className="font-semibold text-[#012840]">
-                        {companyNameById[ticket.company_id] || "Assigned Company"}
+                        {companyNameById[ticket.company_id] ||
+                          "Assigned Company"}
                       </span>
                     </div>
                     <div>
@@ -320,18 +324,13 @@ export function TicketQueuePage() {
                       </span>
                     </div>
                     <div>
-                      <span className="block text-[10px] uppercase text-[#012840]/45">
-                        L1 SLA Target (15m)
-                      </span>
-                      <span className="flex items-center gap-1 font-medium text-[#012840]">
-                        <Clock className="h-3 w-3 text-[#F15A3B]" />
-                        {ticket.sla_l1_due_at
-                          ? new Date(ticket.sla_l1_due_at).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })
-                          : "—"}
-                      </span>
+                      <SlaTimer
+                        status={ticket.status}
+                        slaL1DueAt={ticket.sla_l1_due_at}
+                        slaL2DueAt={ticket.sla_l2_due_at}
+                        acceptedAt={ticket.accepted_at}
+                        compact
+                      />
                     </div>
                   </div>
                 </div>

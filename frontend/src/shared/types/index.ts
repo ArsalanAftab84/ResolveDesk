@@ -95,3 +95,24 @@ export interface TicketDetail extends Ticket {
   comments: TicketComment[];
   events: TicketEvent[];
 }
+
+export interface TicketComment {
+  id: string;
+  ticket_id: string;
+  author_id: string;
+  author_name?: string | null;
+  body: string;
+  is_internal: boolean;
+  created_at: string;
+}
+
+export interface TicketEvent {
+  id: string;
+  ticket_id: string;
+  actor_id: string | null;
+  actor_name?: string | null;
+  event_type: string;
+  summary?: string | null;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+}

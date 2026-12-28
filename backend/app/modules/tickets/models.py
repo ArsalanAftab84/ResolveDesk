@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base_mixins import TimestampMixin, UUIDPrimaryKeyMixin
 from app.db.session import Base
-
+from app.modules.notifications.service import notify_users_async
 
 class TicketStatus(StrEnum):
     PENDING_ACCEPTANCE = "pending_acceptance"
@@ -118,3 +119,27 @@ class TicketComment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     body: Mapped[str] = mapped_column(Text, nullable=False)
     is_internal: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+class TicketCommentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    ticket_id: uuid.UUID
+    author_id: uuid.UUID
+    author_name: str | None = None
+    body: str
+    is_internal: bool
+    created_at: datetime
+
+
+class TicketEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    ticket_id: uuid.UUID
+    actor_id: uuid.UUID | None
+    actor_name: str | None = None
+    event_type: str
+    summary: str | None = None
+    metadata_json: dict
+    created_at: datetime
