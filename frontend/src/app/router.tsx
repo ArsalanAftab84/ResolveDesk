@@ -9,9 +9,9 @@ import { TicketQueuePage } from "../features/tickets/TicketQueuePage";
 import { TicketDetailPage } from "../features/tickets/TicketDetailPage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { EntitiesPage } from "../features/Entities/EntitiesPage";
+import { ApprovalsPage } from "../features/approvals/ApprovalsPage";
 import { ChatPage } from "../features/chat/ChatPage";
 import { MyTicketsPage } from "../features/portal/MyticketsPage";
-
 
 function ComingNext({ title }: { title: string }) {
   return (
@@ -90,12 +90,21 @@ export function AppRouter() {
           <Route
             path="/my-tickets"
             element={
-                <ProtectedRoute allowedRoles={["employee"]}>
-                    <MyTicketsPage />
-                </ProtectedRoute>
+              <ProtectedRoute allowedRoles={["employee"]}>
+                <MyTicketsPage />
+              </ProtectedRoute>
             }
           />
-
+          <Route
+            path="/approvals"
+            element={
+              <ProtectedRoute
+                allowedRoles={["super_admin", "it_lead"]}
+              >
+                <ApprovalsPage />
+              </ProtectedRoute>
+            }
+          />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

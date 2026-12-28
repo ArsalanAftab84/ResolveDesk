@@ -3,6 +3,8 @@ from app.modules.audit.models import TicketEvent
 from app.modules.auth.models import RefreshToken, User, UserRole
 from app.modules.organizations.models import Company, Department
 from app.modules.tickets.models import Ticket, TicketComment, TicketPriority, TicketStatus
+from app.modules.approvals.models import TicketApproval  # noqa: F401
+from app.modules.notifications.models import Notification  # noqa: F401
 
 __all__ = [
     "Company",
@@ -15,4 +17,5 @@ __all__ = [
     "TicketStatus",
     "User",
     "UserRole",
+    "Notification",
 ]

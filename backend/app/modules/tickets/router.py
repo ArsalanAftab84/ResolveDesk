@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +10,12 @@ from app.modules.audit.models import TicketEvent
 from app.modules.audit.service import log_ticket_event
 from app.modules.auth.dependencies import assert_ticket_access, get_current_user, require_roles
 from app.modules.auth.models import User, UserRole
+from app.modules.escalations.notifier import send_email
+from app.modules.escalations.tasks import (
+    cancel_ticket_escalations,
+    schedule_ticket_escalations,
+)
+from app.modules.notifications.service import notify_users_async
 from app.modules.organizations.models import Company
 from app.modules.tickets.models import Ticket, TicketComment, TicketPriority, TicketStatus
 from app.modules.tickets.schemas import (
@@ -21,10 +27,6 @@ from app.modules.tickets.schemas import (
     TicketOut,
     TicketReassignRequest,
     TicketStatusUpdate,
-)
-from app.modules.escalations.tasks import (
-    cancel_ticket_escalations,
-    schedule_ticket_escalations,
 )
 
 router = APIRouter(prefix="/api/v1/tickets", tags=["Tickets"])
@@ -69,9 +71,56 @@ async def _pick_company_support_agent(
     return best_agent_id
 
 
+def _build_event_summary(
+    event_type: str,
+    actor_name: str,
+    meta: dict,
+    user_names: dict[str, str],
+) -> str:
+    def name_of(uid: str | None) -> str:
+        if not uid:
+            return "Unassigned"
+        return user_names.get(str(uid), "IT Staff")
+
+    if event_type == "ticket_created":
+        assigned = name_of(meta.get("assigned_to_id"))
+        return f"{actor_name} created this ticket and routed it to {assigned}."
+    if event_type == "ticket_accepted":
+        return f"{actor_name} accepted the ticket and started working on it."
+    if event_type == "ticket_reassigned":
+        from_name = name_of(meta.get("from_user_id"))
+        to_name = name_of(meta.get("to_user_id"))
+        override = " (Cross-Company Override)" if meta.get("is_cross_company_override") else ""
+        reason = f" — Reason: {meta['reason']}" if meta.get("reason") else ""
+        return f"{actor_name} reassigned ticket from {from_name} to {to_name}{override}{reason}."
+    if event_type == "status_changed":
+        old_s = str(meta.get("from", "")).replace("_", " ").title()
+        new_s = str(meta.get("to", "")).replace("_", " ").title()
+        return f"{actor_name} moved status from {old_s} to {new_s}."
+    if event_type == "comment_added":
+        return (
+            f"{actor_name} added an internal IT note."
+            if meta.get("is_internal")
+            else f"{actor_name} posted a reply."
+        )
+    if event_type == "assistance_approval_requested":
+        return f"{actor_name} requested {meta.get('type', 'assistance')}: \"{meta.get('title', '')}\"."
+    if event_type.startswith("approval_"):
+        decision = event_type.replace("approval_", "").title()
+        note = f" — Note: {meta['note']}" if meta.get("note") else ""
+        return f"{actor_name} marked \"{meta.get('title', 'request')}\" as {decision}{note}."
+    if "l1" in event_type:
+        return "L1 SLA breached — escalation email sent to IT Support & IT Lead."
+    if "l2" in event_type:
+        return "L2 SLA breached — urgent WhatsApp & in-app alert escalated to IT Lead."
+
+    return f"{actor_name} recorded {event_type.replace('_', ' ')}."
+
+
 @router.post("", response_model=TicketOut, status_code=status.HTTP_201_CREATED)
 async def create_ticket(
     payload: TicketCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Ticket:
@@ -127,13 +176,53 @@ async def create_ticket(
     )
 
     l1_id, l2_id = schedule_ticket_escalations(
-    ticket.id,
-    l1_minutes=company.sla_l1_minutes,
-    l2_minutes=company.sla_l2_minutes,
+        ticket.id,
+        l1_minutes=company.sla_l1_minutes,
+        l2_minutes=company.sla_l2_minutes,
     )
     ticket.l1_celery_task_id = l1_id
     ticket.l2_celery_task_id = l2_id
-    
+
+    target_ids: list[uuid.UUID] = []
+    target_emails: list[str] = []
+
+    if ticket.assigned_to_id:
+        assignee = await db.get(User, ticket.assigned_to_id)
+        if assignee and assignee.is_active:
+            target_ids.append(assignee.id)
+            target_emails.append(assignee.email)
+    else:
+        sup_res = await db.execute(
+            select(User).where(
+                User.company_id == ticket.company_id,
+                User.role == UserRole.IT_SUPPORT,
+                User.is_active.is_(True),
+            )
+        )
+        for agent in sup_res.scalars().all():
+            target_ids.append(agent.id)
+            target_emails.append(agent.email)
+
+    sla_minutes = company.sla_l1_minutes if company else 15
+
+    notify_users_async(
+        db=db,
+        user_ids=target_ids,
+        ticket_id=ticket.id,
+        notif_type="ticket_assigned",
+        title=f"New Ticket {ticket.ticket_number}",
+        message=f"{ticket.title} ({ticket.priority.value.upper()}) — Accept within {sla_minutes}m.",
+    )
+    if target_emails:
+        background_tasks.add_task(
+            send_email,
+            target_emails,
+            f"[RDesk New Ticket] {ticket.ticket_number} — {ticket.title}",
+            f"A new ticket has been assigned to your queue.\n\n"
+            f"Ticket: {ticket.ticket_number}\nPriority: {ticket.priority.value.upper()}\n"
+            f"Accept within {sla_minutes} minutes to avoid L1 escalation.",
+        )
+
     await db.commit()
     await db.refresh(ticket)
     return ticket
@@ -199,10 +288,61 @@ async def get_ticket_detail(
         .order_by(TicketEvent.created_at.asc())
     )
 
+    comments = list(comments_res.scalars().all())
+    events = list(events_res.scalars().all())
+
+    # Collect every user UUID referenced by comments & audit metadata
+    uid_set: set[uuid.UUID] = set()
+    for c in comments:
+        uid_set.add(c.author_id)
+    for ev in events:
+        if ev.actor_id:
+            uid_set.add(ev.actor_id)
+        for key in ("assigned_to_id", "from_user_id", "to_user_id"):
+            raw = (ev.metadata_json or {}).get(key)
+            if raw:
+                try:
+                    uid_set.add(uuid.UUID(str(raw)))
+                except ValueError:
+                    pass
+
+    user_names: dict[str, str] = {}
+    if uid_set:
+        u_res = await db.execute(
+            select(User.id, User.full_name).where(User.id.in_(uid_set))
+        )
+        user_names = {str(uid): full_name for uid, full_name in u_res.all()}
+
+    enriched_comments = [
+        CommentOut.model_validate(c).model_copy(
+            update={"author_name": user_names.get(str(c.author_id), "User")}
+        )
+        for c in comments
+    ]
+
+    enriched_events = []
+    for ev in events:
+        actor_name = (
+            user_names.get(str(ev.actor_id), "System") if ev.actor_id else "System"
+        )
+        enriched_events.append(
+            TicketEventOut.model_validate(ev).model_copy(
+                update={
+                    "actor_name": actor_name,
+                    "summary": _build_event_summary(
+                        ev.event_type,
+                        actor_name,
+                        ev.metadata_json or {},
+                        user_names,
+                    ),
+                }
+            )
+        )
+
     return TicketDetailOut(
         **TicketOut.model_validate(ticket).model_dump(),
-        comments=[CommentOut.model_validate(c) for c in comments_res.scalars().all()],
-        events=[TicketEventOut.model_validate(e) for e in events_res.scalars().all()],
+        comments=enriched_comments,
+        events=enriched_events,
     )
 
 
@@ -325,6 +465,21 @@ async def update_ticket_status(
 
     assert_ticket_access(current_user, ticket)
 
+    unaccepted_states = {
+        TicketStatus.PENDING_ACCEPTANCE,
+        TicketStatus.ESCALATED_L1,
+        TicketStatus.ESCALATED_L2,
+    }
+    if ticket.status in unaccepted_states and payload.status in {
+        TicketStatus.RESOLVED,
+        TicketStatus.CLOSED,
+        TicketStatus.WAITING_ON_USER,
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail="Ticket must be accepted into In Progress before it can be updated or resolved.",
+        )
+
     old_status = ticket.status.value
     ticket.status = payload.status
 
@@ -337,7 +492,7 @@ async def update_ticket_status(
         cancel_ticket_escalations(ticket.l1_celery_task_id, ticket.l2_celery_task_id)
         ticket.l1_celery_task_id = None
         ticket.l2_celery_task_id = None
-    
+
     if payload.status == TicketStatus.RESOLVED:
         ticket.resolved_at = datetime.now(UTC)
 

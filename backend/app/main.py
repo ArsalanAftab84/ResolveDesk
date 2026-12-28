@@ -9,7 +9,8 @@ from app.db.session import get_db
 from app.modules.auth.router import router as auth_router
 from app.modules.organizations.router import router as organizations_router
 from app.modules.tickets.router import router as tickets_router
-
+from app.modules.approvals.router import router as approvals_router
+from app.modules.notifications.router import router as notifications_router
 
 settings = get_settings()
 
@@ -31,6 +32,9 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(organizations_router)
 app.include_router(tickets_router)
+app.include_router(approvals_router)
+app.include_router(notifications_router)
+
 
 @app.get("/api/health", tags=["System"])
 @app.get("/api/v1/health", tags=["System"])

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Building2,
+  HandHelping,
   HardDrive,
   Inbox,
   LayoutDashboard,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../features/auth/AuthContext";
 import { ticketsApi } from "../../features/tickets/ticketsApi";
+import { NotificationBell } from "../../features/notifications/NotificationBell";
 import type { UserRole } from "../types";
 
 interface NavItem {
@@ -61,6 +63,12 @@ const NAV_ITEMS: NavItem[] = [
     label: "Entities",
     icon: Building2,
     roles: ["super_admin", "it_lead", "it_support"],
+  },
+  {
+    to: "/approvals",
+    label: "Approvals",
+    icon: HandHelping,
+    roles: ["super_admin", "it_lead"],
   },
 ];
 
@@ -194,7 +202,7 @@ export function AppLayout() {
                     )}
 
                     {hasBadge && collapsed && (
-                      <span className="absolute right-2 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#F15A3B] px-1 text-[9px] font-extrabold text-[#FFFFFF] ring-2 ring-[#012840]">
+                      <span className="absolute right-2 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#F15A3B] px-1 text-[9px] font-extrabold text-[#FFFFFF] ring-2 ring-[#012840]">
                         {myTicketCount}
                       </span>
                     )}
@@ -262,9 +270,18 @@ export function AppLayout() {
       </aside>
 
       {/* Main Content Canvas */}
-      <main className="flex-1 overflow-y-auto bg-[#F1F5F9]">
-        <Outlet />
-      </main>
+      <div className="flex flex-1 flex-col overflow-hidden">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#012840]/10 bg-[#FFFFFF] px-6">
+          <div className="text-xs font-bold uppercase tracking-wider text-[#012840]/60">
+            RDesk • {ROLE_LABELS[user.role]}
+          </div>
+          <NotificationBell />
+        </header>
+
+        <main className="flex-1 overflow-y-auto bg-[#F1F5F9]">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }
